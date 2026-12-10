@@ -67,9 +67,14 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
         """Set up device update entity."""
         super().__init__(coordinator, entity_description, uid)
 
-        self._attr_supported_features = UpdateEntityFeature.INSTALL
-        self._attr_supported_features |= UpdateEntityFeature.BACKUP
-        self._attr_supported_features |= UpdateEntityFeature.RELEASE_NOTES
+        self._attr_supported_features = UpdateEntityFeature.RELEASE_NOTES
+        if all(
+            permission in coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            self._attr_supported_features |= (
+                UpdateEntityFeature.INSTALL | UpdateEntityFeature.BACKUP
+            )
         self._attr_title = self.entity_description.title
 
     @property
@@ -161,7 +166,12 @@ class MikrotikRouterBoardFWUpdate(MikrotikEntity, UpdateEntity):
         """Set up device update entity."""
         super().__init__(coordinator, entity_description, uid)
 
-        self._attr_supported_features = UpdateEntityFeature.INSTALL
+        self._attr_supported_features = 0
+        if all(
+            permission in coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            self._attr_supported_features = UpdateEntityFeature.INSTALL
         self._attr_title = self.entity_description.title
 
     @property

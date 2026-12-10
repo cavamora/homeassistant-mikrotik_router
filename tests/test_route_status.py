@@ -878,7 +878,7 @@ class RouteStatusTest(unittest.TestCase):
 
     def test_manifest_and_docs_describe_route_flags(self):
         manifest = json.loads((PACKAGE / "manifest.json").read_text())
-        self.assertEqual(manifest["version"], "2.3.8")
+        self.assertEqual(manifest["version"], "2.3.9")
         readme = (ROOT / "README.md").read_text()
         self.assertIn("U (unreachable)", readme)
         self.assertIn("ambiguous", readme)
