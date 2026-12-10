@@ -1698,13 +1698,22 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
         status = self.ds["fw-update"].get("status")
         installed = self.ds["fw-update"].get("installed-version")
         latest = self.ds["fw-update"].get("latest-version")
-        valid_versions = (
-            installed not in (None, "", "unknown")
-            and latest not in (None, "", "unknown")
+        valid_versions = installed not in (None, "", "unknown") and latest not in (
+            None,
+            "",
+            "unknown",
         )
-        if valid_versions and status == "New version is available" and installed != latest:
+        if (
+            valid_versions
+            and status == "New version is available"
+            and installed != latest
+        ):
             self.ds["fw-update"]["available"] = True
-        elif valid_versions and status == "System is already up to date" and installed == latest:
+        elif (
+            valid_versions
+            and status == "System is already up to date"
+            and installed == latest
+        ):
             self.ds["fw-update"]["available"] = False
         else:
             # Failed/never-run checks and contradictory cached data are unknown.
