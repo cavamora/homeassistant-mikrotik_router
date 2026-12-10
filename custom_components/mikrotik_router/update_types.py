@@ -33,6 +33,7 @@ SENSOR_TYPES: tuple[MikrotikUpdateEntityDescription, ...] = (
         ha_group="System",
         title="Mikrotik RouterOS",
         data_path="fw-update",
+        data_attribute="installed-version",
         data_name="",
         data_uid="",
         data_reference="",

@@ -67,15 +67,28 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
         """Set up device update entity."""
         super().__init__(coordinator, entity_description, uid)
 
-        self._attr_supported_features = UpdateEntityFeature.INSTALL
-        self._attr_supported_features |= UpdateEntityFeature.BACKUP
-        self._attr_supported_features |= UpdateEntityFeature.RELEASE_NOTES
+        self._attr_supported_features = UpdateEntityFeature.RELEASE_NOTES
+        if all(
+            permission in coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            self._attr_supported_features |= (
+                UpdateEntityFeature.INSTALL | UpdateEntityFeature.BACKUP
+            )
         self._attr_title = self.entity_description.title
 
     @property
+    def available(self) -> bool:
+        """Show the entity but not an unknown or failed update check."""
+        return (
+            super().available
+            and self.coordinator.data["fw-update"].get("available") is not None
+        )
+
+    @property
     def is_on(self) -> bool:
-        """Return true if device is on."""
-        return self._data[self.entity_description.data_attribute]
+        """Return true if an update is available."""
+        return self._data["available"]
 
     @property
     def installed_version(self) -> str | None:
@@ -161,7 +174,12 @@ class MikrotikRouterBoardFWUpdate(MikrotikEntity, UpdateEntity):
         """Set up device update entity."""
         super().__init__(coordinator, entity_description, uid)
 
-        self._attr_supported_features = UpdateEntityFeature.INSTALL
+        self._attr_supported_features = 0
+        if all(
+            permission in coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            self._attr_supported_features = UpdateEntityFeature.INSTALL
         self._attr_title = self.entity_description.title
 
     @property

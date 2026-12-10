@@ -1504,9 +1504,14 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
             self.ds["routerboard"]["model"] = self.ds["resource"]["board-name"]
             self.ds["routerboard"]["serial-number"] = "N/A"
         else:
+            routerboard = self.api.query("/system/routerboard")
+            if not routerboard:
+                self.ds["routerboard"].pop("current-firmware", None)
+                self.ds["routerboard"].pop("upgrade-firmware", None)
+                return
             self.ds["routerboard"] = parse_api(
                 data=self.ds["routerboard"],
-                source=self.api.query("/system/routerboard"),
+                source=routerboard,
                 vals=[
                     {"name": "routerboard", "type": "bool"},
                     {"name": "model", "default": "unknown"},
@@ -1516,26 +1521,11 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
                 ],
             )
 
-            if (
-                "write" not in self.ds["access"]
-                or "policy" not in self.ds["access"]
-                or "reboot" not in self.ds["access"]
-            ):
-                self.ds["routerboard"].pop("current-firmware")
-                self.ds["routerboard"].pop("upgrade-firmware")
-
     # ---------------------------
     #   get_system_health
     # ---------------------------
     def get_system_health(self) -> None:
         """Get routerboard data from Mikrotik"""
-        if (
-            "write" not in self.ds["access"]
-            or "policy" not in self.ds["access"]
-            or "reboot" not in self.ds["access"]
-        ):
-            return
-
         if 0 < self.major_fw_version < 7:
             self.ds["health"] = parse_api(
                 data=self.ds["health"],
@@ -1552,9 +1542,15 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
                 ],
             )
         elif 0 < self.major_fw_version >= 7:
+            # A denied or partial read must not leave old measurements in place.
+            self.ds["health"] = {}
+            health = self.api.query("/system/health")
+            if not health:
+                self.ds["health7"] = {}
+                return
             self.ds["health7"] = parse_api(
-                data=self.ds["health7"],
-                source=self.api.query("/system/health"),
+                data={},
+                source=health,
                 key="name",
                 vals=[
                     {"name": "value", "default": "unknown"},
@@ -1687,17 +1683,7 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
     #   get_firmware_update
     # ---------------------------
     def get_firmware_update(self) -> None:
-        """Check for firmware update on Mikrotik"""
-        if (
-            "write" not in self.ds["access"]
-            or "policy" not in self.ds["access"]
-            or "reboot" not in self.ds["access"]
-        ):
-            return
-
-        self.execute(
-            "/system/package/update", "check-for-updates", None, None, {"duration": 10}
-        )
+        """Read the router's cached update status without starting a check."""
         self.ds["fw-update"] = parse_api(
             data={},
             source=self.api.query("/system/package/update"),
@@ -1709,12 +1695,29 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
             ],
         )
 
-        self.ds["fw-update"]["available"] = (
-            self.ds["fw-update"].get("status") == "New version is available"
-            and self.ds["fw-update"].get("installed-version")
-            not in (None, "", "unknown")
-            and self.ds["fw-update"].get("latest-version") not in (None, "", "unknown")
+        status = self.ds["fw-update"].get("status")
+        installed = self.ds["fw-update"].get("installed-version")
+        latest = self.ds["fw-update"].get("latest-version")
+        valid_versions = installed not in (None, "", "unknown") and latest not in (
+            None,
+            "",
+            "unknown",
         )
+        if (
+            valid_versions
+            and status == "New version is available"
+            and installed != latest
+        ):
+            self.ds["fw-update"]["available"] = True
+        elif (
+            valid_versions
+            and status == "System is already up to date"
+            and installed == latest
+        ):
+            self.ds["fw-update"]["available"] = False
+        else:
+            # Failed/never-run checks and contradictory cached data are unknown.
+            self.ds["fw-update"]["available"] = None
 
     # ---------------------------
     #   get_ups

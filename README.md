@@ -2,7 +2,7 @@
 
 ## About this fork
 
-This Home Assistant custom integration fork tracks the upstream `master` of [`tomaae/homeassistant-mikrotik_router`](https://github.com/tomaae/homeassistant-mikrotik_router) and adds optional, read-only IPv4 route status entities for RouterOS v7. It also retains the existing login compatibility fix while awaiting upstream adoption.
+This Home Assistant custom integration fork tracks the upstream `master` of [`tomaae/homeassistant-mikrotik_router`](https://github.com/tomaae/homeassistant-mikrotik_router) and adds optional, read-only IPv4 route status entities for RouterOS v7. It also reads firmware and system health without requiring update privileges, and retains the existing login compatibility fix while awaiting upstream adoption.
 
 It is not a replacement for the upstream project. The route feature is opt-in and is distributed through this fork's HACS release.
 
@@ -177,7 +177,16 @@ Monitor your GPS coordinates.
 ![GPS sensor](https://raw.githubusercontent.com/tomaae/homeassistant-mikrotik_router/master/docs/assets/images/ui/gps.png)
 
 ## Update sensor
-Update Mikrotik OS and firmare directly from Home Assistant.
+RouterOS and RouterBOARD firmware versions are read from `/system/package/update` and
+`/system/routerboard` without running `check-for-updates` or starting an upgrade.
+For an account limited to `read,api`, install/backup controls are hidden. The
+RouterOS latest version and update status are **cached by the router**: if no
+previous check has populated `latest-version`, the entity is unavailable rather
+than claiming the router is up to date. A previously cached version may be stale.
+This integration never triggers a fresh check automatically; check manually on
+the router if you need current release information. Accounts with `write,policy,reboot`
+retain the existing manual update controls. System health is also read without
+these write privileges, where the router exposes the health fields.
 
 ![RouterOS update](https://raw.githubusercontent.com/tomaae/homeassistant-mikrotik_router/master/docs/assets/images/ui/routeros_update.png)
 ![Firmware update](https://raw.githubusercontent.com/tomaae/homeassistant-mikrotik_router/master/docs/assets/images/ui/firmware_update.png)
@@ -196,10 +205,7 @@ If you are using development branch for mikrotik, some features may stop working
 Use integration master branch instead of latest release to keep up with RouterOS beta adjustments.
 
 ## Setup integration
-1. Create user for homeassistant on your mikrotik router with following permissions:
-   * read, write, api, reboot, policy, test
-   * lower permissions are supported, but it will limit functionality (read and api permissions are mandatory).
-   * system health sensors won't be available without write & reboot permissions. this limitation is on mikrotik side.
+1. For monitoring, create a dedicated RouterOS user/group with only `read,api` policies. The optional environment-variable path may still be denied; leave those sensors disabled rather than granting write privileges. To use the optional controls that change the router, grant their required policies separately (the existing full-control setup uses `read,write,api,reboot,policy,test`).
 2. If you want to be able to execute scripts on your mikrotik router from HA, script needs to have only following policies:
    * read, write
 or check "Don't Require Permissions" option
