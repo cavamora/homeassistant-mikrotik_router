@@ -78,9 +78,14 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
         self._attr_title = self.entity_description.title
 
     @property
+    def available(self) -> bool:
+        """Show the entity but not an unknown or failed update check."""
+        return super().available and self.coordinator.data["fw-update"].get("available") is not None
+
+    @property
     def is_on(self) -> bool:
-        """Return true if device is on."""
-        return self._data[self.entity_description.data_attribute]
+        """Return true if an update is available."""
+        return self._data["available"]
 
     @property
     def installed_version(self) -> str | None:

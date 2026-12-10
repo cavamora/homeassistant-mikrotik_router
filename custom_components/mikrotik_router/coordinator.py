@@ -1542,6 +1542,8 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
                 ],
             )
         elif 0 < self.major_fw_version >= 7:
+            # A denied or partial read must not leave old measurements in place.
+            self.ds["health"] = {}
             health = self.api.query("/system/health")
             if not health:
                 self.ds["health7"] = {}
@@ -1696,12 +1698,17 @@ class MikrotikCoordinator(DataUpdateCoordinator[None]):
         status = self.ds["fw-update"].get("status")
         installed = self.ds["fw-update"].get("installed-version")
         latest = self.ds["fw-update"].get("latest-version")
-        self.ds["fw-update"]["available"] = (
-            status == "New version is available"
-            if status and installed not in (None, "", "unknown")
+        valid_versions = (
+            installed not in (None, "", "unknown")
             and latest not in (None, "", "unknown")
-            else None
         )
+        if valid_versions and status == "New version is available" and installed != latest:
+            self.ds["fw-update"]["available"] = True
+        elif valid_versions and status == "System is already up to date" and installed == latest:
+            self.ds["fw-update"]["available"] = False
+        else:
+            # Failed/never-run checks and contradictory cached data are unknown.
+            self.ds["fw-update"]["available"] = None
 
     # ---------------------------
     #   get_ups

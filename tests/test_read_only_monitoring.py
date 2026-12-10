@@ -67,9 +67,16 @@ class FirmwareReadTest(unittest.TestCase):
 
     def test_failed_health_read_does_not_keep_old_measurements(self):
         api = API({})
-        subject = SimpleNamespace(api=api, ds={"access": ["read", "api"], "health": {}, "health7": {"temperature": {"value": 43}}}, major_fw_version=7)
+        subject = SimpleNamespace(api=api, ds={"access": ["read", "api"], "health": {"temperature": 43}, "health7": {"temperature": {"value": 43}}}, major_fw_version=7)
         coordinator_method("get_system_health")(subject)
         self.assertNotIn("temperature", subject.ds["health7"])
+        self.assertNotIn("temperature", subject.ds["health"])
+
+    def test_successful_health_read_drops_missing_old_measurements(self):
+        api = API({"/system/health": [{"name": "temperature", "value": 40}]})
+        subject = SimpleNamespace(api=api, ds={"access": ["read", "api"], "health": {"temperature": 43, "voltage": 12.1}, "health7": {}}, major_fw_version=7)
+        coordinator_method("get_system_health")(subject)
+        self.assertEqual(subject.ds["health"], {"temperature": 40})
 
     def test_routeros_update_reads_cached_status_without_running_check(self):
         for policies in (["read", "api"], ["read", "api", "write", "policy", "reboot"]):
@@ -89,6 +96,31 @@ class FirmwareReadTest(unittest.TestCase):
         self.assertIsNone(subject.ds["fw-update"]["available"])
         self.assertEqual(api.calls, [("query", "/system/package/update")])
 
+    def test_routeros_update_error_is_unknown_even_with_old_latest_version(self):
+        api = API({"/system/package/update": [{"status": "ERROR: could not resolve DNS name", "installed-version": "7.24.2", "latest-version": "7.25.1"}]})
+        subject = SimpleNamespace(api=api, ds={"access": ["read", "api"], "fw-update": {}})
+        coordinator_method("get_firmware_update")(subject)
+        self.assertIsNone(subject.ds["fw-update"]["available"])
+
+    def test_cached_up_to_date_status_is_trusted_only_when_versions_agree(self):
+        for latest, expected in (("7.24.2", False), ("7.25.1", None)):
+            with self.subTest(latest=latest):
+                api = API({"/system/package/update": [{"status": "System is already up to date", "installed-version": "7.24.2", "latest-version": latest}]})
+                subject = SimpleNamespace(api=api, ds={"access": ["read", "api"], "fw-update": {}})
+                coordinator_method("get_firmware_update")(subject)
+                self.assertIs(subject.ds["fw-update"]["available"], expected)
+
+    def test_no_cached_check_creates_an_unavailable_routeros_entity(self):
+        types = (PACKAGE / "update_types.py").read_text()
+        routeros = types.split('key="system_rosupdate"', 1)[1].split("),", 1)[0]
+        self.assertIn('data_attribute="installed-version"', routeros)
+        coordinator = SimpleNamespace(data={"access": ["read", "api"], "fw-update": {"installed-version": "7.24.2", "available": None}})
+        description = SimpleNamespace(title="Mikrotik", data_path="fw-update")
+        entity = update_constructor("MikrotikRouterOSUpdate")(coordinator, description)
+        self.assertFalse(entity.available)
+        coordinator.data["fw-update"]["available"] = False
+        self.assertTrue(entity.available)
+
 
 class Features(IntFlag):
     INSTALL = 1
@@ -100,13 +132,17 @@ def update_constructor(class_name):
     tree = ast.parse((PACKAGE / "update.py").read_text())
     klass = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name)
     method = next(node for node in klass.body if isinstance(node, ast.FunctionDef) and node.name == "__init__")
-    klass.body = [method]
+    klass.body = [node for node in klass.body if node is method or isinstance(node, ast.FunctionDef) and node.name == "available"]
     klass.bases = [ast.Name(id="Base", ctx=ast.Load())]
 
     class Base:
         def __init__(self, coordinator, entity_description, uid=None):
             self.coordinator = coordinator
             self.entity_description = entity_description
+
+        @property
+        def available(self):
+            return True
 
     namespace = {"Base": Base, "UpdateEntityFeature": Features, "MikrotikCoordinator": object}
     exec(compile(ast.fix_missing_locations(ast.Module(body=[klass], type_ignores=[])), "update.py", "exec"), namespace)
