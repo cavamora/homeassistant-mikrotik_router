@@ -2,7 +2,7 @@
 
 ## About this fork
 
-This Home Assistant custom integration fork tracks the upstream `master` of [`tomaae/homeassistant-mikrotik_router`](https://github.com/tomaae/homeassistant-mikrotik_router) and adds optional, read-only IPv4 route status entities for RouterOS v7. It also reads firmware and system health without requiring update privileges, and retains the existing login compatibility fix while awaiting upstream adoption.
+This Home Assistant custom integration fork tracks the upstream `master` of [`tomaae/homeassistant-mikrotik_router`](https://github.com/tomaae/homeassistant-mikrotik_router) and adds optional, read-only IPv4 route status entities for RouterOS v7. It also reads firmware and system health without requiring update privileges, retains the existing login compatibility fix, and shows a manual RouterOS update reminder in Home Assistant's main Updates list for read-only API accounts while awaiting upstream adoption.
 
 It is not a replacement for the upstream project. The route feature is opt-in and is distributed through this fork's HACS release.
 
@@ -179,14 +179,25 @@ Monitor your GPS coordinates.
 ## Update sensor
 RouterOS and RouterBOARD firmware versions are read from `/system/package/update` and
 `/system/routerboard` without running `check-for-updates` or starting an upgrade.
-For an account limited to `read,api`, install/backup controls are hidden. The
-RouterOS latest version and update status are **cached by the router**: if no
+For an account limited to `read,api`, the RouterOS update entity advertises an
+**Install** action solely so a detected update appears in Home Assistant's main
+Updates list and count. This action deliberately fails with instructions to
+update manually on the MikroTik: it never sends an install, backup, or reboot
+command and does not grant the Home Assistant account write access. **Update all**
+will also try this entity and report a failure, so update the router separately
+rather than using Update all for this reminder. Skipping this read-only update
+is also blocked, so the reminder remains `on` until the router reports the
+installed version matches the latest version after its next update-status
+read (normally every four hours). The RouterBOARD firmware
+entity is unchanged; it does not claim an install capability for read-only users.
+The RouterOS latest version and update status are **cached by the router**: if no
 previous check has populated `latest-version`, the entity is unavailable rather
 than claiming the router is up to date. A previously cached version may be stale.
-This integration never triggers a fresh check automatically; check manually on
-the router if you need current release information. Accounts with `write,policy,reboot`
-retain the existing manual update controls. System health is also read without
-these write privileges, where the router exposes the health fields.
+This integration never triggers a fresh check automatically; check manually or
+schedule a check on the router if you need current release information. Accounts
+with `write,policy,reboot` retain the existing real manual update controls.
+System health is also read without these write privileges, where the router
+exposes the health fields.
 
 ![RouterOS update](https://raw.githubusercontent.com/tomaae/homeassistant-mikrotik_router/master/docs/assets/images/ui/routeros_update.png)
 ![Firmware update](https://raw.githubusercontent.com/tomaae/homeassistant-mikrotik_router/master/docs/assets/images/ui/firmware_update.png)

@@ -1,6 +1,7 @@
 """Firmware and health reads must work with an API account limited to read,api."""
 
 import ast
+import asyncio
 from enum import IntFlag
 from pathlib import Path
 from types import SimpleNamespace
@@ -296,15 +297,75 @@ def update_constructor(class_name):
     return namespace[class_name]
 
 
+def routeros_method(name):
+    tree = ast.parse((PACKAGE / "update.py").read_text())
+    klass = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "MikrotikRouterOSUpdate"
+    )
+    method = next(
+        (
+            node
+            for node in klass.body
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == name
+        ),
+        None,
+    )
+    assert method is not None, f"{name} is missing"
+    namespace = {"Any": object, "HomeAssistantError": HomeAssistantError}
+    exec(
+        compile(
+            ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[])),
+            "update.py",
+            "exec",
+        ),
+        namespace,
+    )
+    return namespace[name]
+
+
+class HomeAssistantError(Exception):
+    pass
+
+
 class ReadOnlyControlsTest(unittest.TestCase):
-    def test_read_only_account_has_no_install_or_backup_control(self):
+    def test_read_only_routeros_reminder_is_installable_but_cannot_backup(self):
         coordinator = SimpleNamespace(data={"access": ["read", "api"]})
         description = SimpleNamespace(title="Mikrotik")
-        for name in ("MikrotikRouterOSUpdate", "MikrotikRouterBoardFWUpdate"):
-            with self.subTest(name=name):
-                entity = update_constructor(name)(coordinator, description)
-                self.assertFalse(entity._attr_supported_features & Features.INSTALL)
-                self.assertFalse(entity._attr_supported_features & Features.BACKUP)
+        entity = update_constructor("MikrotikRouterOSUpdate")(coordinator, description)
+        self.assertTrue(entity._attr_supported_features & Features.INSTALL)
+        self.assertFalse(entity._attr_supported_features & Features.BACKUP)
+        board = update_constructor("MikrotikRouterBoardFWUpdate")(
+            coordinator, description
+        )
+        self.assertFalse(board._attr_supported_features & Features.INSTALL)
+
+    def test_read_only_install_fails_with_manual_instructions_without_router_call(self):
+        api = API({})
+        coordinator = SimpleNamespace(
+            data={"access": ["read", "api"], "fw-update": {"available": True}},
+            execute=api.execute,
+        )
+        subject = SimpleNamespace(
+            coordinator=coordinator,
+            require_access=lambda *args: self.fail("should not check write permission"),
+            async_run_routeros=lambda *args: self.fail("must not touch router"),
+        )
+        with self.assertRaisesRegex(HomeAssistantError, "manually"):
+            asyncio.run(routeros_method("async_install")(subject, None, False))
+        self.assertEqual(api.calls, [])
+        self.assertIs(coordinator.data["fw-update"]["available"], True)
+
+    def test_read_only_skip_cannot_hide_manual_update_reminder(self):
+        subject = SimpleNamespace(
+            coordinator=SimpleNamespace(
+                data={"access": ["read", "api"], "fw-update": {"available": True}}
+            ),
+        )
+        with self.assertRaisesRegex(HomeAssistantError, "manually"):
+            asyncio.run(routeros_method("async_skip")(subject))
+        self.assertIs(subject.coordinator.data["fw-update"]["available"], True)
 
     def test_privileged_account_retains_existing_install_controls(self):
         coordinator = SimpleNamespace(

@@ -7,6 +7,7 @@ from logging import getLogger
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -67,14 +68,17 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
         """Set up device update entity."""
         super().__init__(coordinator, entity_description, uid)
 
-        self._attr_supported_features = UpdateEntityFeature.RELEASE_NOTES
+        # The HA Updates dashboard only counts entities advertising INSTALL.
+        # For read-only accounts this is a manual-update reminder: install
+        # raises an explicit error without changing the router or entity state.
+        self._attr_supported_features = (
+            UpdateEntityFeature.RELEASE_NOTES | UpdateEntityFeature.INSTALL
+        )
         if all(
             permission in coordinator.data["access"]
             for permission in ("write", "policy", "reboot")
         ):
-            self._attr_supported_features |= (
-                UpdateEntityFeature.INSTALL | UpdateEntityFeature.BACKUP
-            )
+            self._attr_supported_features |= UpdateEntityFeature.BACKUP
         self._attr_title = self.entity_description.title
 
     @property
@@ -111,7 +115,16 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
     async def async_install(
         self, version: str | None, backup: bool, **kwargs: Any
     ) -> None:
-        """Install an update."""
+        """Install with write access, or explain manual installation."""
+        if not all(
+            permission in self.coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            raise HomeAssistantError(
+                "Install RouterOS manually on the MikroTik router. "
+                "This Home Assistant connection is read-only; the update "
+                "will remain listed until the router is updated."
+            )
         self.require_access("write", "policy", "reboot")
         if backup:
             await self.async_run_routeros(
@@ -125,6 +138,18 @@ class MikrotikRouterOSUpdate(MikrotikEntity, UpdateEntity):
             None,
             None,
         )
+
+    async def async_skip(self) -> None:
+        """Keep read-only reminders visible until the router is updated."""
+        if not all(
+            permission in self.coordinator.data["access"]
+            for permission in ("write", "policy", "reboot")
+        ):
+            raise HomeAssistantError(
+                "Update RouterOS manually on the MikroTik router; "
+                "this read-only reminder cannot be skipped."
+            )
+        await super().async_skip()
 
     async def async_release_notes(self) -> str | None:
         """Return the release notes."""
